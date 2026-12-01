@@ -12,6 +12,7 @@ pages sont rendues côté serveur par **Thymeleaf**, avec une base **PostgreSQL*
 | Vues | Thymeleaf + `thymeleaf-extras-springsecurity6` |
 | Base | **PostgreSQL** — aucune base en mémoire, pas de H2 |
 | API | springdoc-openapi **3.2.0** (Swagger UI) |
+| Cache | Spring Cache (`@EnableCaching`) + `ConcurrentMapCacheManager` — local, en mémoire |
 | Divers | Lombok, BCrypt pour les mots de passe, Hibernate `ddl-auto=update` |
 
 ---
@@ -77,6 +78,38 @@ Le projet expose **un seul endpoint JSON** ; tout le reste est constitué de for
 | `GET` | `/api/annonces/{id}/meilleure-offre` | JSON `MeilleureOffreView` : montant de la meilleure offre (ou prix de départ), enchérisseur, date, fin d'enchère, statut | public |
 
 **Swagger UI : <http://localhost:8080/swagger-ui.html>** — JSON OpenAPI : <http://localhost:8080/v3/api-docs>
+
+---
+
+## Cache local
+
+Une lecture répétée (liste des annonces, détail d'une annonce) coûte une ou plusieurs requêtes SQL.
+**Spring Cache** garde le résultat en mémoire : les appels suivants sont servis sans toucher à
+PostgreSQL.
+
+| Élément | Rôle |
+|---|---|
+| `config/CacheConfig.java` | `@EnableCaching` + un `CacheManager` **`ConcurrentMapCacheManager`** : deux caches, `annonces` (listes) et `annonce` (détails) |
+| `AnnonceService.search(...)` | `@Cacheable` sur `annonces`, clé = critères de recherche + numéro de page |
+| `AnnonceService.findById(...)` | `@Cacheable` sur `annonce`, clé = identifiant de l'annonce |
+| `create`, `update`, `delete`, `deleteByAdmin`, `signaler` | `@CacheEvict(allEntries = true)` : toute écriture vide les deux caches |
+| `EnchereScheduler` | vide les caches **seulement** si une enchère vient d'être clôturée (sinon le planificateur, qui tourne chaque minute, viderait le cache en continu) |
+
+Le gagnant d'une enchère est chargé avec l'annonce (`@EntityGraph(attributePaths = "winner")`) :
+l'entité mise en cache est complète, sans proxy différé hors transaction. Les offres, favoris et
+messages ne sont **pas** mis en cache : ce sont des données qui changent souvent.
+
+**Pourquoi un cache local ici** — AutoHub est un **monolithe** : une seule application, une seule
+JVM, une seule base. Un cache en mémoire suffit, ne demande aucun serveur supplémentaire, et
+l'invalidation reste simple : il n'y a qu'un cache à vider, dans le même processus. En contrepartie,
+le contenu est perdu au redémarrage et occupe de la mémoire (pas de TTL ici : la cohérence est
+assurée par les `@CacheEvict`).
+
+**Et les microservices ?** Avec plusieurs instances ou plusieurs services, un cache local par
+instance donnerait des réponses différentes selon l'instance appelée. Il faudrait alors un cache
+**distribué** partagé (Redis, Hazelcast, Memcached) et/ou un bus d'événements pour propager les
+invalidations — indispensable seulement quand plusieurs nœuds écrivent les mêmes données, ce qui
+n'est pas le cas d'un monolithe.
 
 ---
 

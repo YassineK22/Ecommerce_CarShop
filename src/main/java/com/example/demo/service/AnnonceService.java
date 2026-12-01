@@ -1,5 +1,6 @@
 package com.example.demo.service;
 
+import com.example.demo.config.CacheConfig;
 import com.example.demo.dto.AnnonceForm;
 import com.example.demo.dto.AnnonceSearchCriteria;
 import com.example.demo.entity.Annonce;
@@ -16,6 +17,8 @@ import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -40,12 +43,14 @@ public class AnnonceService {
 	/**
 	 * Recherche paginée : 9 annonces par page, les plus récentes d'abord.
 	 */
+	@Cacheable(cacheNames = CacheConfig.ANNONCES, key = "#criteria.toString() + '-' + #page")
 	public Page<Annonce> search(AnnonceSearchCriteria criteria, int page) {
 		return annonceRepository.findAll(
 				AnnonceSpecifications.fromCriteria(criteria),
 				PageRequest.of(page, 9, Sort.by(Sort.Direction.DESC, "createdAt")));
 	}
 
+	@Cacheable(cacheNames = CacheConfig.ANNONCE, key = "#id")
 	public Annonce findById(Long id) {
 		Annonce annonce = annonceRepository.findById(id)
 				.orElseThrow(() -> new IllegalArgumentException("Annonce introuvable"));
@@ -72,6 +77,7 @@ public class AnnonceService {
 		return annonce;
 	}
 
+	@CacheEvict(cacheNames = { CacheConfig.ANNONCES, CacheConfig.ANNONCE }, allEntries = true)
 	@Transactional
 	public Annonce create(AnnonceForm form, User seller) throws IOException {
 		List<String> photoPaths = fileStorageService.storePhotos(form.photos());
@@ -88,6 +94,7 @@ public class AnnonceService {
 		return annonceRepository.save(annonce);
 	}
 
+	@CacheEvict(cacheNames = { CacheConfig.ANNONCES, CacheConfig.ANNONCE }, allEntries = true)
 	@Transactional
 	public Annonce update(Long id, AnnonceForm form, User user) throws IOException {
 		Annonce annonce = findManagedById(id, user);
@@ -105,6 +112,7 @@ public class AnnonceService {
 		return annonceRepository.save(annonce);
 	}
 
+	@CacheEvict(cacheNames = { CacheConfig.ANNONCES, CacheConfig.ANNONCE }, allEntries = true)
 	@Transactional
 	public void delete(Long id, User user) throws IOException {
 		Annonce annonce = findManagedById(id, user);
@@ -130,6 +138,7 @@ public class AnnonceService {
 	/**
 	 * M5 : un utilisateur signale une annonce (annonce d'un autre vendeur).
 	 */
+	@CacheEvict(cacheNames = { CacheConfig.ANNONCES, CacheConfig.ANNONCE }, allEntries = true)
 	@Transactional
 	public Annonce signaler(Long id, User reporter) {
 		Annonce annonce = findById(id);
@@ -145,6 +154,7 @@ public class AnnonceService {
 	 * Contrairement au vendeur, l'admin peut tout supprimer : on efface d'abord
 	 * les données liées (offres, messages, favoris) pour éviter une erreur de clé étrangère.
 	 */
+	@CacheEvict(cacheNames = { CacheConfig.ANNONCES, CacheConfig.ANNONCE }, allEntries = true)
 	@Transactional
 	public void deleteByAdmin(Long id) throws IOException {
 		Annonce annonce = annonceRepository.findById(id)
@@ -155,6 +165,15 @@ public class AnnonceService {
 		favoriRepository.deleteByAnnonceId(id);
 
 		deleteAnnonceAndPhotos(annonce);
+	}
+
+	/**
+	 * Vide les deux caches d'annonces. Utilisé quand une enchère est clôturée
+	 * automatiquement : cette mise à jour ne passe pas par les méthodes CRUD.
+	 */
+	@CacheEvict(cacheNames = { CacheConfig.ANNONCES, CacheConfig.ANNONCE }, allEntries = true)
+	public void evictCaches() {
+		// Méthode volontairement vide : seule l'annotation fait le travail.
 	}
 
 	/**

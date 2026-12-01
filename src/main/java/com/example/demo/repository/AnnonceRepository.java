@@ -7,6 +7,7 @@ import jakarta.persistence.LockModeType;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
@@ -14,6 +15,14 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface AnnonceRepository extends JpaRepository<Annonce, Long>, JpaSpecificationExecutor<Annonce> {
+
+	/**
+	 * Cache : le gagnant est chargé en même temps que l'annonce (pas de proxy
+	 * différé), sinon l'entité mise en cache ne serait pas exploitable en dehors
+	 * de la transaction qui l'a lue.
+	 */
+	@EntityGraph(attributePaths = "winner")
+	Optional<Annonce> findById(Long id);
 
 	List<Annonce> findByTypeAndStatutEnchereAndAuctionEndDateBefore(
 			TypeAnnonce type, StatutEnchere statutEnchere, LocalDateTime date);

@@ -24,6 +24,8 @@ public class EnchereScheduler {
 	private AnnonceRepository annonceRepository;
 	@Autowired
 	private OffreRepository offreRepository;
+	@Autowired
+	private AnnonceService annonceService;
 
 	/**
 	 * Clôture automatiquement les enchères expirées (toutes les 60 secondes).
@@ -44,6 +46,13 @@ public class EnchereScheduler {
 			annonce.setStatutEnchere(StatutEnchere.CLOTUREE);
 			annonceRepository.save(annonce);
 			log.info("Enchère clôturée : annonce {} - {}", annonce.getId(), annonce.getTitle());
+		}
+
+		// Les annonces mises en cache viennent de changer de statut et de gagnant :
+		// on vide les caches, mais seulement si une enchère s'est réellement terminée
+		// (sinon le planificateur, qui tourne chaque minute, viderait le cache en continu).
+		if (!expirees.isEmpty()) {
+			annonceService.evictCaches();
 		}
 	}
 }
